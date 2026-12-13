@@ -9,7 +9,7 @@ plugins {
 
 // Dolphin-RG405M-pirry version. The version code is derived from it (1.2.3 -> 10203), so every
 // release installs over the previous one.
-val pirryVersion = "1.0.0"
+val pirryVersion = "1.0.1"
 
 @Suppress("UnstableApiUsage")
 android {

@@ -31,6 +31,7 @@ constexpr u32 RG405M_TEXTURE_UPLOAD_BUFFER_SIZE = 64 * 1024 * 1024;
 // RG405M: the driver pipeline cache is normally only written on a clean shutdown, so a killed or
 // crashed session loses every pipeline it compiled. Save it in the background as well.
 constexpr int PIPELINE_CACHE_SAVE_INTERVAL_SECONDS = 120;
+constexpr int PIPELINE_CACHE_FIRST_SAVE_SECONDS = 30;
 
 ObjectCache::ObjectCache() = default;
 
@@ -93,9 +94,13 @@ void ObjectCache::StartPipelineCacheSaveThread(int interval_seconds)
   m_save_thread_stop = false;
   m_save_thread = std::thread([this, interval_seconds] {
     std::unique_lock lk(m_save_thread_mutex);
-    while (!m_save_thread_cv.wait_for(lk, std::chrono::seconds(interval_seconds),
+    // The first save comes early: a short session that is ended without a clean shutdown (app
+    // killed, battery) would otherwise never write the pipelines it compiled.
+    int wait_seconds = std::min(PIPELINE_CACHE_FIRST_SAVE_SECONDS, interval_seconds);
+    while (!m_save_thread_cv.wait_for(lk, std::chrono::seconds(wait_seconds),
                                       [this] { return m_save_thread_stop; }))
     {
+      wait_seconds = interval_seconds;
       lk.unlock();
       {
         // vkGetPipelineCacheData does not require external synchronization against pipeline
@@ -641,7 +646,18 @@ bool ObjectCache::LoadPipelineCache()
   VkResult res =
       vkCreatePipelineCache(g_vulkan_context->GetDevice(), &info, nullptr, &m_pipeline_cache);
   if (res == VK_SUCCESS)
+  {
+    // RG405M: remember the size of what was just loaded, so the periodic save does not rewrite the
+    // whole (often several hundred MB) cache when no new pipeline was compiled. Without this the
+    // first save after loading always copied and wrote everything during gameplay.
+    size_t loaded_size = 0;
+    if (!disk_data.empty() && vkGetPipelineCacheData(g_vulkan_context->GetDevice(), m_pipeline_cache,
+                                                     &loaded_size, nullptr) == VK_SUCCESS)
+    {
+      m_last_saved_size = loaded_size;
+    }
     return true;
+  }
 
   // Failed to create pipeline cache, try with it empty.
   LOG_VULKAN_ERROR(res, "vkCreatePipelineCache failed, trying empty cache: ");

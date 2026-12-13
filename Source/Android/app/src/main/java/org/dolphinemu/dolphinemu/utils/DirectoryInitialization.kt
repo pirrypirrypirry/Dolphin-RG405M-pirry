@@ -118,7 +118,16 @@ object DirectoryInitialization {
         Log.debug("[DirectoryInitialization] User Dir: $userPath")
         NativeLibrary.SetUserDirectory(userPath)
 
-        var cacheDir = context.externalCacheDir
+        // RG405M: keep the cache (shader UID caches, Vulkan pipeline cache) inside the user
+        // directory. Android may wipe getExternalCacheDir at any time when storage runs low, which
+        // throws away all compiled shaders and brings back the stutter of a cold start.
+        val userCacheDir = File(path, "Cache")
+        var cacheDir: File? = if (userCacheDir.isDirectory || userCacheDir.mkdirs()) {
+            migrateOldCache(context, userCacheDir)
+            userCacheDir
+        } else {
+            context.externalCacheDir
+        }
         if (cacheDir == null) {
             // In some custom ROMs getExternalCacheDir might return null for some reason. If that
             // is the case, fallback to getCacheDir which seems to work just fine.
@@ -129,6 +138,52 @@ object DirectoryInitialization {
         NativeLibrary.SetCacheDirectory(cacheDir.path)
 
         return true
+    }
+
+    // RG405M: move the shader caches from the old location (getExternalCacheDir), so an update
+    // keeps the compiled shaders. Works file by file: renaming a whole directory fails on Android's
+    // FUSE storage as soon as it holds files of another owner (e.g. caches copied in with adb), and
+    // the user directory may live on another volume. A file is renamed, or copied if that fails; an
+    // existing file in the new location is only replaced by a larger (= more complete) old one.
+    // Runs on every start until the old location is empty, so an interrupted move is finished later.
+    private fun migrateOldCache(context: Context, newCacheDir: File) {
+        val oldCacheDir = context.externalCacheDir ?: return
+        if (oldCacheDir.absoluteFile == newCacheDir.absoluteFile)
+            return
+        val oldShaders = File(oldCacheDir, "Shaders")
+        val newShaders = File(newCacheDir, "Shaders")
+        oldShaders.listFiles()?.filter { it.isFile }?.let { files ->
+            if (files.isNotEmpty() && (newShaders.isDirectory || newShaders.mkdirs()))
+                files.forEach { moveCacheFile(it, File(newShaders, it.name)) }
+        }
+        oldCacheDir.listFiles { f -> f.isFile && f.name.endsWith(".uidcache") }?.forEach {
+            moveCacheFile(it, File(newCacheDir, it.name))
+        }
+        if (oldShaders.isDirectory && oldShaders.list()?.isEmpty() == true)
+            oldShaders.delete()
+    }
+
+    private fun moveCacheFile(from: File, to: File) {
+        if (to.exists() && to.length() >= from.length()) {
+            from.delete()
+            return
+        }
+        val tmp = File(to.parentFile, to.name + ".tmp")
+        try {
+            tmp.delete()
+            if (!from.renameTo(tmp)) {
+                from.inputStream().use { input -> FileOutputStream(tmp).use { copyFile(input, it) } }
+                if (tmp.length() != from.length())
+                    throw IOException("short copy")
+            }
+            to.delete()
+            if (!tmp.renameTo(to))
+                throw IOException("rename failed")
+            from.delete()
+        } catch (e: IOException) {
+            tmp.delete()
+            Log.error("[DirectoryInitialization] Could not move cache file ${from.path}: ${e.message}")
+        }
     }
 
     private fun extractSysDirectory(context: Context) {
