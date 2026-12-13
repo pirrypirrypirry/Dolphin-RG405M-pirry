@@ -1,45 +1,130 @@
-# Dolphin-RG405M-pirry
+![Dolphin-RG405M-pirry](docs/dolphin-RG405M-pirry.jpeg)
 
-<p align="center"><img src="docs/dolphin-RG405M-pirry.jpeg" alt="Dolphin-RG405M-pirry" width="480"></p>
+# Dolphin-RG405M-pirry — GameCube for the Anbernic RG405M
 
-A fork of the [Dolphin](https://github.com/dolphin-emu/dolphin) GameCube and Wii emulator, tuned
-for the Anbernic RG405M (Unisoc T618, Mali-G52, Android). It is based on Dolphin commit
-`cf5cb7ef8` (2026-10-19) plus a few later upstream fixes.
+An optimized build of the **Dolphin** GameCube emulator for the Anbernic RG405M
+(Unisoc T618: 2× Cortex-A75 + 6× Cortex-A55, Mali-G52 MP2 GPU, Android / GammaOS).
 
-Only the Android build is maintained here. The changes are generic ARM64/Android code, so they may
-help other low-end ARM devices as well, but they were only tested on the RG405M.
+The T618 is a small chip for GameCube emulation. Out of the box, many games ran
+too slow, stuttered while shaders were built, or froze in the middle of a level.
+So instead of only tweaking settings, I went into the emulator itself: profiled it
+on the device, found where the time actually goes, and changed those parts. Every
+change was measured game by game with recorded inputs and savestates, and only kept
+if it made things faster **without breaking anything else**.
 
-All tuning and testing was done with GameCube games. Wii games were not tested and may behave
-differently from upstream Dolphin.
+## What's in this build
 
-## What is different
+**125 GameCube games tested and tuned on the RG405M.** The full list with speed,
+frames per second and frame times is in [`tested-games.md`](tested-games.md).
 
-JIT (ARM64)
-- Code of blocks that are invalidated by icache flushes is kept and revived when the same
-  instructions come back, instead of being recompiled.
-- New blocks first go into the smallest free range that fits, which keeps the code space from
-  fragmenting.
-- Slowmem paths of fastmem accesses are only emitted when an access actually faults.
-- Blocks check the GQRs they only read against their compile-time values, so paired loads and
-  stores can be emitted for the known quantization.
-- Faster single to double conversion for zeroes.
-- Stores that write the gather pipe through a register address are handled inline.
+- **Faster JIT (ARM64)**
+  - Code of blocks that a game invalidates and then reloads unchanged is kept and
+    revived instead of being recompiled.
+  - New blocks go into the smallest free range that fits, so the code space does not
+    fragment.
+  - Slow memory paths are only generated when an access really needs them.
+  - Paired loads and stores are generated for the quantization a block actually uses.
+  - Faster single to double conversion and inline gather pipe stores.
+- **Games with their own page tables** (Rogue Squadron II/III) — page table updates only
+  scan what changed and keep unchanged mappings.
+- **Dual core fixes** — fixes for games that rewind the GPU FIFO (Rogue Squadron II/III),
+  so they can run in dual core mode (the official settings put Rogue Squadron III on
+  single core).
+- **Video**
+  - Larger Vulkan texture upload buffer (64 MiB).
+  - Destination alpha in a second pass on Mali, which has no working dual-source blending.
+  - Uninitialized video memory is black instead of a pink line at the bottom of the screen.
+- **Shader cache that stays**
+  - Prebuilt shader cache from the test device in the package, so games don't stutter
+    the first time.
+  - Shader caches live in the app's own folder (`files/Cache`), where Android cannot
+    clear them. Caches from older versions are moved over automatically.
+  - The Vulkan pipeline cache is saved in the background and kept across builds; it is
+    no longer rewritten on every start.
+- **Per-game settings** — 96 game INIs with the best measured settings: dual or single
+  core, CPU clock, 50/60 Hz, graphics hacks.
+- **Upstream fixes** on top of the Dolphin base, among them *Load State Last N*
+  loading one state too old and a memory write path that mixed up physical and
+  effective addresses.
+- **Other** — emulation threads can be pinned to the big cores, PAL 60 Hz can be forced
+  on or off per game, the gamma slider goes down to 1.0 for dark games.
 
-MMU / page table games (Rogue Squadron II/III)
-- Page table updates after a `tlbie` only scan the two affected PTEGs.
-- Flat tables instead of `std::map`/`std::set` in the page table scan, and host mappings that did
-  not change are kept instead of being unmapped and mapped again.
+All changes are generic ARM64/Android code. The per-game INIs only add settings; there
+are no game-specific code hacks.
 
-Video
-- Larger Vulkan texture upload buffer (64 MiB), the pipeline cache is also saved in the
-  background and kept across builds.
-- Optional second pass for destination alpha on GPUs without working dual-source blending (Mali).
-- Uninitialized XFB memory is filled with black instead of fuchsia.
+## Requirements
 
-Other
-- Emulation threads can be pinned to the big cores.
-- PAL 60 Hz (EuRGB60) can be forced on or off per game.
-- The game gamma slider goes down to 1.0 to brighten dark games.
+- Anbernic RG405M (Unisoc T618). Other T618 devices may work, but were not tested.
+- Android with Vulkan (tested on GammaOS).
+- Your own GameCube game dumps. No BIOS needed.
+
+## Installation
+
+Download `Dolphin-RG405M-pirry-<version>.zip` from the [Releases](https://github.com/pirrypirrypirry/Dolphin-RG405M-pirry/releases) page. It contains:
+
+| | |
+|---|---|
+| `dolphin-pirry.apk` | the app |
+| `configs/Android/…` | settings, game INIs and shader cache — the folder `configs/Android` is `/sdcard/Android` on the device |
+
+The same settings and game INIs (without the shader cache) are also in [`configs/`](configs/)
+in this repository.
+
+**1. Install the APK** — copy it to the device and tap it, or `adb install dolphin-pirry.apk`.
+It installs as `org.dolphinemu.dolphinemu.rg405m` ("dolphin-pirry") **next to** an official
+Dolphin app; settings, savestates and memory cards of both apps stay separate.
+Updating from 1.0.0: just install over it.
+
+**2. Start the app once and close it** — this creates
+`/sdcard/Android/data/org.dolphinemu.dolphinemu.rg405m/files/`.
+
+**3. Copy the configs** — copy the contents of `configs/Android/` to `/sdcard/Android/` on
+the device and overwrite existing files:
+
+| From the package | Contents |
+|---|---|
+| `…/files/Config/Dolphin.ini` | base settings: Vulkan, dual core, audio, all RG405M options |
+| `…/files/Config/GFX.ini` | graphics: native resolution, hybrid ubershaders |
+| `…/files/Config/GCPadNew.ini`, `Hotkeys.ini`, `Profiles/` | controls for the built-in buttons |
+| `…/files/GameSettings/*.ini` | one INI per game (picked automatically by game ID) |
+| `…/files/Cache/` | prebuilt shaders, so games don't stutter the first time |
+
+**4. Add your games** — start the app, add your GameCube folder.
+
+## Tips
+
+- **Performance profile:** set the handheld to its highest performance profile. All values
+  in the game list were measured with the CPU fixed at 2.0 GHz and the GPU governor at
+  `performance`.
+- **Game language:** the base config sets the GameCube language to **German**
+  (`SelectedLanguage = 1`). Change it under *Settings → GameCube → System Language*.
+- **50/60 Hz:** PAL games run at 50 Hz unless their INI sets 60 Hz (`RG405MEuRGB60 = True`).
+- **First start of a game:** shaders that are not in the prebuilt cache are compiled once;
+  the second start is smoother.
+- **Old savestates:** savestates from other Dolphin builds can misbehave. If a game acts
+  strangely after loading one, start fresh and make a new one.
+- **Memory cards** are not part of the package; your saves live in `…/files/GC/`.
+
+## Test setup
+
+| | |
+|---|---|
+| Device | Anbernic RG405M, GammaOS |
+| CPU | Unisoc T618, both clusters fixed at 2.0 GHz |
+| GPU | Mali-G52 MP2, governor `performance` |
+| Emulator | Vulkan, native resolution, configs from the package |
+| Method | recorded inputs replayed from a savestate, about one minute per game, frame times logged by Dolphin |
+
+## Known limitations
+
+- Only GameCube games were tested. Wii games may behave differently from upstream Dolphin.
+- Not every game has been tested. If one gives you trouble, open an issue with the game
+  name, its ID and what happens.
+
+## Still in progress
+
+I'm still working on the emulator — speed, accuracy and more games.
+New builds will follow. Feedback and game reports are welcome.
 
 ## Per-game options
 
@@ -62,19 +147,6 @@ Unless noted, these are off by default and meant to be set in game INIs
 | `[Video_Hacks]` | `RG405MDstAlphaPass` | Destination alpha in a second pass (see above). On by default. |
 | `[Video_Hacks]` | `RG405MXfbFifoGuard` | Don't let an XFB copy overwrite unread FIFO data (Resident Evil PAL). |
 
-## Configs
-
-`configs/` holds the settings the build was tested with:
-
-- `Config/` – base settings (Vulkan, dual core, audio, controller mapping for the built-in
-  controls, hotkeys) and the `DPadAsStick` controller profile.
-- `GameSettings/` – one INI per game with the options above, backend and graphics settings where a
-  game needs them.
-
-Copy both folders to `Android/data/org.dolphinemu.dolphinemu.rg405m/files/` on the device before
-the first start, then add your game folder in the app. The game INIs only add to the
-official ones in `Data/Sys/GameSettings`, they don't replace them.
-
 ## Building
 
 You need the Android SDK, NDK `30.0.15729638` and a JDK 21.
@@ -92,7 +164,10 @@ debug key and installed as `org.dolphinemu.dolphinemu.rg405m` ("dolphin-pirry"),
 official app. The build only targets arm64-v8a with `-mcpu=cortex-a75` and LTO; for other devices
 change `abiFilters` and `ARM64_ARCH_FLAG` in `Source/Android/app/build.gradle.kts`.
 
-## License
+## License and source code
 
-Dolphin is licensed under the GNU General Public License, version 2 or later. See `COPYING` and
-`LICENSES/` for details. The same applies to the changes in this fork.
+Dolphin-RG405M-pirry is based on [Dolphin](https://github.com/dolphin-emu/dolphin)
+(commit `cf5cb7ef8` plus later upstream fixes) and is licensed under the
+**GNU General Public License v2 or later**. Each release is tagged in this repository (`v1.0.1`, …).
+
+All credit for the original emulator goes to the Dolphin team.
