@@ -35,8 +35,8 @@ frames per second and frame times is in [`tested-games.md`](tested-games.md).
   - Destination alpha in a second pass on Mali, which has no working dual-source blending.
   - Uninitialized video memory is black instead of a pink line at the bottom of the screen.
 - **Shader cache that stays**
-  - Prebuilt shader cache from the test device in the package, so games don't stutter
-    the first time.
+  - The package comes with the GPU pipeline cache and shader lists from the test device,
+    so most of the work is already done before you play.
   - Shader caches live in the app's own folder (`files/Cache`), where Android cannot
     clear them. Caches from older versions are moved over automatically.
   - The Vulkan pipeline cache is saved in the background and kept across builds; it is
@@ -87,7 +87,7 @@ the device and overwrite existing files:
 | `…/files/Config/GFX.ini` | graphics: native resolution, hybrid ubershaders |
 | `…/files/Config/GCPadNew.ini`, `Hotkeys.ini`, `Profiles/` | controls for the built-in buttons |
 | `…/files/GameSettings/*.ini` | one INI per game (picked automatically by game ID) |
-| `…/files/Cache/` | prebuilt shaders, so games don't stutter the first time |
+| `…/files/Cache/` | GPU pipeline cache and shader lists from the test device |
 
 **4. Add your games** — start the app, add your GameCube folder.
 
@@ -99,8 +99,10 @@ the device and overwrite existing files:
 - **Game language:** the base config sets the GameCube language to **German**
   (`SelectedLanguage = 1`). Change it under *Settings → GameCube → System Language*.
 - **50/60 Hz:** PAL games run at 50 Hz unless their INI sets 60 Hz (`RG405MEuRGB60 = True`).
-- **First start of a game:** shaders that are not in the prebuilt cache are compiled once;
-  the second start is smoother.
+- **The first time you play a game** it can stutter a little now and then while its shaders
+  and pipelines are built for your device. They are saved, so from the next time on the
+  game runs smoothly. This happens once per game (and once again after installing a new
+  version).
 - **Old savestates:** savestates from other Dolphin builds can misbehave. If a game acts
   strangely after loading one, start fresh and make a new one.
 - **Memory cards** are not part of the package; your saves live in `…/files/GC/`.
