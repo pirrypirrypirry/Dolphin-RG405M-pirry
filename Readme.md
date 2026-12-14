@@ -107,6 +107,42 @@ the device and overwrite existing files:
   strangely after loading one, start fresh and make a new one.
 - **Memory cards** are not part of the package; your saves live in `…/files/GC/`.
 
+## Using the configs with US (NTSC) versions
+
+My per-game configs are named by the full 6-character game ID of the version I tested,
+mostly PAL (e.g. `GM8P01.ini` = Metroid Prime EU). Dolphin only loads them for exactly that
+ID, so **US versions (`GM8E01`) get none of my per-game settings**. You'll find your game's
+ID in the game details.
+
+What to do:
+
+1. **Rename the file** to your game's ID (`GM8P01.ini` → `GM8E01.ini`), or to the first
+   3 characters (`GM8.ini`), which applies to all regions.
+2. **Remove `[OnFrame…]`, `[Gecko…]`, `[ActionReplay…]` sections.** The codes in them patch
+   memory addresses of that specific version and can crash or hang yours. See the table below.
+3. **`RG405MEuRGB60` lines don't matter for US games.** That's a PAL-only 50/60 Hz switch.
+   You can leave or delete it.
+4. **Everything else carries over as is:** backend, CPU clock, FIFO fixes, texture cache,
+   controller profile and so on.
+
+Configs with version-specific codes:
+
+| Config | Game | Code in it |
+|---|---|---|
+| `G3FD69.ini` | TimeSplitters: Future Perfect (German) | my own patch: skips a debug check (`OSCheckActiveThreads`), saves ~23 % CPU-thread load |
+| `GTEP01.ini` | 1080° Avalanche (EU) | Gecko code: automatic 60 Hz |
+| `GZ2P01.ini` | The Legend of Zelda: Twilight Princess (EU) | Hyrule Field Speed Hack (from Dolphin's built-in INI) |
+| `GSAP01.ini` | Star Fox Adventures (EU) | Action Replay: viWidth 704 aspect-ratio fix |
+| `GRYE41.ini` | Rayman Arena (US) | enables the "Disable Culling" patch against the hang in the Rise & Shrine cutscene. This one *is* the US version, so PAL users are the ones who must drop it |
+| `GXXE01.ini` | Pokémon XG: Next Gen (fan mod of Pokémon XD US) | turns off the built-in memory-card/savestate patch, because the mod's code differs |
+
+If Dolphin's built-in INI has an equivalent for your version, it shows up in the game's
+Patches/Cheats list and you can enable it there.
+
+**Keep in mind:** I benchmarked the PAL versions, mostly at 50 Hz. US versions run at 60 Hz,
+which is about 20 % more work, so games that were borderline for me (Rogue Squadron III,
+MGS: Twin Snakes, Metroid Prime) will probably run a bit slower on US copies.
+
 ## Test setup
 
 | | |
